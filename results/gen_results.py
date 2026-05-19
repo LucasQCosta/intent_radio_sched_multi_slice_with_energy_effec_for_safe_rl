@@ -10,6 +10,9 @@ import pandas as pd
 
 from get_plot_tensorboards_csv import process_runs
 
+import matplotlib.colors as mcolors
+from matplotlib.patches import Patch
+
 # Import intent_drift_calc function
 sys.path.append(os.path.abspath("agents/"))
 sys.path.append(os.path.abspath("sixg_radio_mgmt/"))
@@ -499,7 +502,7 @@ def plot_graph(
                 distance = calc_intent_distance(data_metrics)
                 plt.plot(distance, label=f"{agent}, total")
                 xlabel = "Step (n)"
-                ylabel = "# Violations"
+                ylabel = "Number of Violations"
                 break
             case "distance_fulfill_cumsum":
                 distance = calc_intent_distance(data_metrics)
@@ -527,7 +530,7 @@ def plot_graph(
                     linestyle="--",
                 )
                 xlabel = "Step (n)"
-                ylabel = "# Violations"
+                ylabel = "Number of Violations"
                 break
             case "violations_cumsum":
                 violations, _, _, _ = calc_slice_violations(data_metrics)
@@ -638,7 +641,7 @@ def plot_graph(
                     label=f"{agent}, slice {slice}",
                 )
                 xlabel = "Step (n)"
-                ylabel = "# allocated RBs"
+                ylabel = "Number of allocated RBs"
             case "sched_decision_comparison":
                 if len(agents) > 2:
                     raise Exception(
@@ -1051,8 +1054,90 @@ def get_metric_episodes(
             "agent_action": data["agent_action"],
         }
         match metric:
+            case "slice_prbs":
+                pass #To-do: Plot PRB per Slice
+
+            case "average_latency":
+                all_latencies = data_metrics["buffer_latencies"]
+                valid_latencies = all_latencies[all_latencies > 0]
+                
+                if valid_latencies.size > 0:
+                    average_lat = np.mean(valid_latencies)
+                else:
+                    average_lat = 0.0 # Média é 0 se não houver tráfego
+
+                y_values = np.append(y_values, average_lat)
+                y2_values = np.array([])
+
+            case "average_thr":
+                pkt_thr_array = data_metrics["pkt_effective_thr"]
+                slice_ue_assoc = data_metrics["slice_ue_assoc"]
+                slice_req = data_metrics["slice_req"]
+                
+                num_steps, num_ues = pkt_thr_array.shape
+                num_slices = slice_ue_assoc.shape[1]
+                
+                # Array para armazenar o throughput total de CADA SLICE em CADA STEP
+                slice_throughput_bps = np.zeros((num_steps, num_slices), dtype=float)
+                
+                for step_idx in range(num_steps):
+                    req_deste_step = slice_req[step_idx]
+                    pkt_thr_neste_step = pkt_thr_array[step_idx, :]
+
+                    for slice_id in range(num_slices):
+                        slice_key = f"slice_{slice_id}"
+                        message_size = 0
+                        
+                        # Tenta obter o message_size
+                        if (slice_key in req_deste_step and 
+                            req_deste_step[slice_key] and 
+                            "ues" in req_deste_step[slice_key]):
+                               message_size = req_deste_step[slice_key]["ues"]["message_size"]
+                        
+                        # Se não há tráfego (message_size=0), o throughput do slice é 0
+                        if message_size == 0:
+                            slice_throughput_bps[step_idx, slice_id] = 0.0
+                            continue
+
+                        # Encontra UEs deste slice
+                        mascara_ues_slice = slice_ue_assoc[step_idx, slice_id, :] == 1
+                        
+                        # Se não há UEs, o throughput do slice é 0
+                        if not np.any(mascara_ues_slice):
+                            slice_throughput_bps[step_idx, slice_id] = 0.0
+                            continue
+                        
+                        # Pega os pacotes apenas das UEs deste slice
+                        pkt_thr_das_ues_do_slice = pkt_thr_neste_step[mascara_ues_slice]
+                        
+                        # Soma os pacotes de todas UEs do slice
+                        total_pkt_slice = np.sum(pkt_thr_das_ues_do_slice)
+                        
+                        # Converte para bits/segundo e armazena
+                        total_bps_slice = total_pkt_slice * message_size
+                        slice_throughput_bps[step_idx, slice_id] = total_bps_slice
+
+                # --- 2. Calcular a média do throughput por slice ---
+                # Agora 'slice_throughput_bps' tem a forma (steps, slices)
+                
+                # Filtra apenas steps/slices que tiveram atividade (throughput > 0)
+                valid_slice_throughputs = slice_throughput_bps[slice_throughput_bps > 0]
+                
+                average_throughput = 0.0
+                if valid_slice_throughputs.size > 0:
+                    average_throughput = np.mean(valid_slice_throughputs)
+                
+                y_values = np.append(y_values, average_throughput)
+                y2_values = np.array([]) # Mantém o padrão
+
             case "sched_decision":
-                pass
+                rbs_map = np.any(data_metrics["sched_decision"], axis=2)
+                rbs_count_per_timestep = np.sum(rbs_map, axis=(1, 2))
+                
+                average_rbs = np.mean(rbs_count_per_timestep)
+                
+                y_values = np.append(y_values, average_rbs)
+                y2_values = np.array([])
 
             case "reward_per_episode" | "reward_per_episode_cumsum":
                 reward = (
@@ -1147,15 +1232,27 @@ def get_metric_episodes(
                 )
     return (y_values, y2_values)
 
-
 def plot_total_agent(
     metric, x_values, y_values, y2_values, agent
 ) -> Tuple[str, str]:
     xlabel = "Episode number"
     ylabel = ""
     match metric:
-        case "sched_decision":
+        case "slice_prbs":
             pass
+        
+        case "average_latency":
+            pass
+
+        case "sched_decision":
+            plt.plot(x_values, y_values, label=f"{agent}", marker='o', linestyle='-')
+            ylabel = "Average RBs Utilized"
+            xlabel = "Episode number"
+            plt.title("Average RBs Utilized per Episode")
+            plt.ylabel(ylabel)
+            plt.xlabel(xlabel)
+            plt.grid(True) 
+            plt.legend()  
 
         case "reward_per_episode_cumsum":
             plt.plot(x_values, np.cumsum(y_values), label=f"{agent}")
@@ -1469,19 +1566,81 @@ def plot_total_scenarios(
         ),
         exist_ok=True,
     )
-    xlabel = "# of episodes"
+    xlabel = "Number of episodes"
     if metric == "normalized_violations_per_episode_cumsum":
         ylabel = "Normalized # of violations (cumulative)"
     elif metric == "normalized_distance_fulfill_cumsum":
         ylabel = "Normalized distance to fulfill (cumulative)"
     elif metric == "rbs_needed_network_scenarios":
-        ylabel = "# of RBs"
+        ylabel = "Number of RBs"
         xlabel = "Step (n)"
+    elif metric == "sched_decision":
+        ylabel = "Average RBs Utilized"
+        xlabel = "Episode number"
+    elif metric == "slice_prbs":
+        ylabel = "PRB per Slice"
+        xlabel = "Episode number"
+    elif metric == "average_thr":
+        ylabel = "PRB per Slice"
+        xlabel = "Episode number"
+    elif metric == "average_latency":
+        ylabel = "PRB per Slice"
+        xlabel = "Episode number"
+    
     else:
         raise Exception("Metric not found")
     x_values = np.array([])
     w, h = matfig.figaspect(0.6)
     plt.figure(figsize=(w, h))
+    if metric == "slice_prbs":
+        pass
+    if metric == "average_latency":
+        data_plot = pd.DataFrame()
+        for agent in agents:
+            x_values, y_values, _ = get_metric_values_scenarios(
+                metric,
+                scenario,
+                agent,
+                num_agent_scenarios,
+            )
+            data_plot[agent + "_total"] = y_values
+            plot_total_agent(metric, x_values, y_values, np.array([]), agent)
+        data_plot["x"] = x_values
+        data_plot.to_csv(
+            f"./results/{scenario}/{metric}{name_postfix}.csv", index=False
+        )
+    if metric == "sched_decision":
+        data_plot = pd.DataFrame()
+        for agent in agents:
+            x_values, y_values, _ = get_metric_values_scenarios(
+                metric,
+                scenario,
+                agent,
+                num_agent_scenarios,
+            )
+            data_plot[agent + "_total"] = y_values
+            plot_total_agent(metric, x_values, y_values, np.array([]), agent)
+        data_plot["x"] = x_values
+        data_plot.to_csv(
+            f"./results/{scenario}/{metric}{name_postfix}.csv", index=False
+        )
+    
+    if metric == "average_thr":
+        data_plot = pd.DataFrame()
+        for agent in agents:
+            x_values, y_values, _ = get_metric_values_scenarios(
+                metric,
+                scenario,
+                agent,
+                num_agent_scenarios,
+            )
+            data_plot[agent + "_total"] = y_values
+            plot_total_agent(metric, x_values, y_values, np.array([]), agent)
+        data_plot["x"] = x_values
+        data_plot.to_csv(
+            f"./results/{scenario}/{metric}{name_postfix}.csv", index=False
+        )
+        
     if metric in [
         "normalized_violations_per_episode_cumsum",
         "normalized_distance_fulfill_cumsum",
@@ -2106,40 +2265,45 @@ scenarios = [
 
 for scenario in scenarios:
     if scenario == "mult_slice_seq":
-        scenario_numbers = np.arange(1)
+        scenario_numbers = np.array([1]) # np.arange(2) np.array([2]) #np.arange(3)
         agent_names = [
             "ener_effic_ib_sched",
             "ray_ib_sched_default",
             "sched_twc",
             # "sched_coloran",
-            # "mapf",
+            "mapf",
             "marr",
         ]
 
         # Check if agents are compared in episodes with the same characteristics
-        # for scenario_number in scenario_numbers:
-        #     episodes = np.arange(
-        #         (100 * scenario_number),
-        #         20 + (100 * scenario_number),
-        #         dtype=int,
-        #     )
-        #     if fair_comparison_check(
-        #         [
-        #             agent_name + f"_{scenario_number}"
-        #             for agent_name in agent_names
-        #         ],
-        #         episodes,
-        #         [scenario],
-        #     ):
-        #         print(
-        #             f"Scenario {scenario_number}: Agents are compared in episodes with the same characteristics"
-        #         )
+        for scenario_number in scenario_numbers:
+            episodes = np.arange(
+                (100 * scenario_number),
+                20 + (100 * scenario_number),
+                dtype=int,
+            )
+            if fair_comparison_check(
+                [
+                    agent_name + f"_{scenario_number}"
+                    for agent_name in agent_names
+                ],
+                episodes,
+                [scenario],
+            ):
+                print(
+                    f"Scenario {scenario_number}: Agents are compared in episodes with the same characteristics"
+                )
 
         # One graph for all agents considering all episodes (one graph for all episodes)
         metrics = [
-            "normalized_distance_fulfill_cumsum",
-            "normalized_violations_per_episode_cumsum",
-            "rbs_needed_network_scenarios",
+            "average_latency",
+            "average_thr",
+            # "slice_prbs"
+            # "normalized_distance_fulfill_cumsum",
+            #"normalized_violations_per_episode_cumsum",
+            #"rbs_needed_network_scenarios",
+            #"sched_decision"
+     
         ]
         slices = np.arange(5)
         for metric in metrics:
