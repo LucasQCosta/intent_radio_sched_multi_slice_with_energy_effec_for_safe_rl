@@ -6,13 +6,13 @@ import numpy as np
 from gymnasium import spaces
 
 from agents.common import (
-    calculate_reward_no_mask,
     calculate_slice_ue_obs,
     intent_drift_calc,
     max_throughput,
     proportional_fairness,
     round_robin,
     scores_to_rbs,
+    calculate_reward_no_mask
 )
 from associations.mult_slice import MultSliceAssociation
 from sixg_radio_mgmt import Agent, MARLCommEnv

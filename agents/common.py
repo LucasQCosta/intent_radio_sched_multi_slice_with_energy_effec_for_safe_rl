@@ -1,6 +1,7 @@
 from collections import deque
 from typing import Tuple
-
+from typing import Optional, Union
+from copy import deepcopy
 import numpy as np
 
 from sixg_radio_mgmt import MARLCommEnv
@@ -407,7 +408,7 @@ def calculate_reward_no_mask(
                 metrics = np.min(metrics) if metrics.shape[0] > 0 else 1
                 active_observations[element_idx] = metrics
             if np.isclose(np.sum(active_observations < 0), 0):
-                reward[agent_obs[0]] = np.mean(active_observations)
+                reward[agent_obs[0]] = np.mean(active_observations) + (1 - obs_space["sched_decision"].sum()/len(obs_space["sched_decision"][0][0]))
             elif (
                 not np.isclose(
                     np.sum((slice_priorities * active_observations) < 0), 0
@@ -699,3 +700,89 @@ def max_throughput(
     ), f"allocation_rbs is different from rbs_per_slice at slice {slice_idx}"
 
     return allocation_rbs
+
+
+######### Functions to PPO-LAG
+
+def calculate_cost_no_mask(
+    last_formatted_obs: dict,
+    last_unformatted_obs: deque,
+    var_obs_per_slice: int,
+    priority_flag: bool = True,
+) -> float:
+    """
+    Calcula o custo apenas para o agente inter-slice (player_0).
+
+    O custo é definido como:
+
+        cost = 1 - inter_slice_reward_without_rb_efficiency
+
+    O termo de eficiência no uso de RBs presente na reward não é incluído.
+    """
+
+    inter_slice_obs = last_formatted_obs["player_0"]["observations"]
+
+    number_slices = len(last_formatted_obs) - 1
+
+    active_observations = np.zeros(number_slices, dtype=np.float64)
+    slice_priorities = np.zeros(number_slices, dtype=np.float64)
+
+    elements_idx = last_unformatted_obs[0]["basestation_slice_assoc"][
+        0, :
+    ].nonzero()[0]
+
+    for element_idx in elements_idx:
+        slice_priorities[element_idx] = last_unformatted_obs[0][
+            "slice_req"
+        ][f"slice_{element_idx}"]["priority"]
+
+        metrics = inter_slice_obs[
+            element_idx
+            * var_obs_per_slice : element_idx
+            * var_obs_per_slice
+            + 3
+        ]
+
+        metrics = metrics[np.logical_not(np.isclose(metrics, -2))]
+
+        minimum_metric = (
+            np.min(metrics)
+            if metrics.shape[0] > 0
+            else 1.0
+        )
+
+        active_observations[element_idx] = minimum_metric
+
+    # Mesma lógica da reward inter-slice, mas sem o termo de uso de RBs.
+    if np.isclose(np.sum(active_observations < 0), 0):
+        inter_slice_value = np.mean(active_observations)
+
+    elif (
+        not np.isclose(
+            np.sum(
+                slice_priorities * active_observations < 0
+            ),
+            0,
+        )
+        and priority_flag
+    ):
+        negative_obs_idx = (
+            slice_priorities * active_observations < 0
+        ).nonzero()[0]
+
+        inter_slice_value = (
+            np.mean(active_observations[negative_obs_idx]) - 1.0
+        )
+
+    else:
+        negative_obs_idx = (
+            active_observations < 0
+        ).nonzero()[0]
+
+        inter_slice_value = np.mean(
+            active_observations[negative_obs_idx]
+        )
+
+    cost = 1.0 - inter_slice_value
+
+    return float(cost)
