@@ -1,6 +1,7 @@
 import os
 import sys
 from collections import deque
+from pathlib import Path
 from typing import Tuple
 
 import matplotlib.figure as matfig
@@ -14,8 +15,13 @@ import matplotlib.colors as mcolors
 from matplotlib.patches import Patch
 
 # Import intent_drift_calc function
-sys.path.append(os.path.abspath("agents/"))
-sys.path.append(os.path.abspath("sixg_radio_mgmt/"))
+SCRIPT_DIR = Path(__file__).resolve().parent
+APP_DIR = SCRIPT_DIR.parent
+WORKSPACE_ROOT = APP_DIR.parent
+HIST_ROOT = WORKSPACE_ROOT / "hist"
+
+sys.path.append(str(APP_DIR / "agents"))
+sys.path.append(str(APP_DIR / "sixg_radio_mgmt"))
 from common import (  # type: ignore # noqa: E402
     calculate_slice_ue_obs,
     intent_drift_calc,
@@ -89,7 +95,7 @@ def plot_graph(
 ) -> Tuple[str, str]:
     xlabel = ylabel = ""
     data = np.load(
-        f"hist/{scenario}/{agent}/ep_{episode}.npz",
+        HIST_ROOT / f"{scenario}/{agent}/ep_{episode}.npz",
         allow_pickle=True,
     )
     data_metrics = {
@@ -1032,7 +1038,7 @@ def get_metric_episodes(
     y2_values = np.array([])
     for episode in episodes:
         data = np.load(
-            f"hist/{scenario}/{agent}/ep_{episode}.npz",
+            HIST_ROOT / f"{scenario}/{agent}/ep_{episode}.npz",
             allow_pickle=True,
         )
         data_metrics = {
@@ -1055,8 +1061,53 @@ def get_metric_episodes(
         }
         match metric:
             case "slice_prbs":
-                pass #To-do: Plot PRB per Slice
 
+                # [step, BS, UE, RB] -> usamos BS 0
+                sched_decision = data_metrics["sched_decision"][:, 0, :, :]
+
+                # [step, UE]
+                rbs_per_ue = np.sum(
+                    sched_decision,
+                    axis=2,
+                )
+
+                # [step, slice, UE]
+                slice_ue_assoc = data_metrics["slice_ue_assoc"]
+
+                num_slices = slice_ue_assoc.shape[1]
+
+                avg_prbs_per_slice = np.zeros(
+                    num_slices,
+                    dtype=float,
+                )
+
+                for slice_id in range(num_slices):
+
+                    # [step, UE]
+                    slice_ues = slice_ue_assoc[:, slice_id, :]
+
+                    # [step]
+                    slice_rbs_per_step = np.sum(
+                        rbs_per_ue * slice_ues,
+                        axis=1,
+                    )
+
+                    avg_prbs_per_slice[slice_id] = np.mean(
+                        slice_rbs_per_step
+                    )
+
+                # y_values = [episode, slice]
+                if y_values.size == 0:
+                    y_values = avg_prbs_per_slice[np.newaxis, :]
+                else:
+                    y_values = np.vstack(
+                        (
+                            y_values,
+                            avg_prbs_per_slice,
+                        )
+                    )
+
+                y2_values = np.array([])
             case "average_latency":
                 all_latencies = data_metrics["buffer_latencies"]
                 valid_latencies = all_latencies[all_latencies > 0]
@@ -1240,7 +1291,6 @@ def plot_total_agent(
     match metric:
         case "slice_prbs":
             pass
-        
         case "average_latency":
             pass
 
@@ -1320,36 +1370,136 @@ def plot_total_episodes(
     return (x_label, y_label, x_values, y_values, y2_values)
 
 
-def get_metric_values_scenarios(metric, scenario, agent, num_agent_scenarios):
+# def get_metric_values_scenarios(metric, scenario, agent, num_agent_scenarios):
+#     x_values = (
+#         np.arange(20 * num_agent_scenarios.shape[0], dtype=int)
+#         if scenario == "mult_slice_seq"
+#         else np.arange(10, dtype=int)
+#     )
+#     y_values = np.array([])
+#     y2_values = np.array([])
+#     for num_agent_scenario in num_agent_scenarios:
+#         if scenario == "mult_slice_seq":
+#             episodes_to_use = np.arange(
+#                 (100 * num_agent_scenario),
+#                 20 + (100 * num_agent_scenario),
+#                 dtype=int,
+#             )
+#             if metric == "slice_prbs":
+
+#                 if y_values.size == 0:
+#                     y_values = tmp_y_values
+#                 else:
+#                     y_values = np.vstack(
+#                         (
+#                             y_values,
+#                             tmp_y_values,
+#                         )
+#                     )
+
+#             else:
+#                 y_values = np.append(
+#                     y_values,
+#                     tmp_y_values,
+#                 )
+
+#                 y2_values = np.append(
+#                     y2_values,
+#                     tmp_y2_values,
+#                 )
+#         elif scenario in ["mult_slice", "mult_slice_overfit"]:
+#             episodes_to_use = np.arange(10, dtype=int)
+#         else:
+#             raise Exception("Scenario not found")
+#         tmp_y_values, tmp_y2_values = get_metric_episodes(
+#             metric,
+#             scenario,
+#             f"{agent}_{num_agent_scenario}",
+#             episodes_to_use,
+#         )
+#         y_values = np.append(y_values, tmp_y_values)
+#         y2_values = np.append(y2_values, tmp_y2_values)
+
+#     return (x_values, y_values, y2_values)
+
+def get_metric_values_scenarios(
+    metric,
+    scenario,
+    agent,
+    num_agent_scenarios,
+):
     x_values = (
-        np.arange(20 * num_agent_scenarios.shape[0], dtype=int)
+        np.arange(
+            20 * num_agent_scenarios.shape[0],
+            dtype=int,
+        )
         if scenario == "mult_slice_seq"
         else np.arange(10, dtype=int)
     )
+
     y_values = np.array([])
     y2_values = np.array([])
+
     for num_agent_scenario in num_agent_scenarios:
+
         if scenario == "mult_slice_seq":
             episodes_to_use = np.arange(
-                (100 * num_agent_scenario),
-                20 + (100 * num_agent_scenario),
+                100 * num_agent_scenario,
+                20 + 100 * num_agent_scenario,
                 dtype=int,
             )
-        elif scenario in ["mult_slice", "mult_slice_overfit"]:
-            episodes_to_use = np.arange(10, dtype=int)
+
+        elif scenario in [
+            "mult_slice",
+            "mult_slice_overfit",
+        ]:
+            episodes_to_use = np.arange(
+                10,
+                dtype=int,
+            )
+
         else:
-            raise Exception("Scenario not found")
-        tmp_y_values, tmp_y2_values = get_metric_episodes(
-            metric,
-            scenario,
-            f"{agent}_{num_agent_scenario}",
-            episodes_to_use,
+            raise Exception(
+                "Scenario not found"
+            )
+
+        tmp_y_values, tmp_y2_values = (
+            get_metric_episodes(
+                metric,
+                scenario,
+                f"{agent}_{num_agent_scenario}",
+                episodes_to_use,
+            )
         )
-        y_values = np.append(y_values, tmp_y_values)
-        y2_values = np.append(y2_values, tmp_y2_values)
 
-    return (x_values, y_values, y2_values)
+        if metric == "slice_prbs":
 
+            if y_values.size == 0:
+                y_values = tmp_y_values.copy()
+            else:
+                y_values = np.vstack(
+                    (
+                        y_values,
+                        tmp_y_values,
+                    )
+                )
+
+        else:
+            y_values = np.append(
+                y_values,
+                tmp_y_values,
+            )
+
+            y2_values = np.append(
+                y2_values,
+                tmp_y2_values,
+            )
+
+    return (
+        x_values,
+        y_values,
+        y2_values,
+    )
 
 def plot_rbs_needed_network_scenarios(
     scenario, agent, slices, number_network_scenarios
@@ -1361,7 +1511,7 @@ def plot_rbs_needed_network_scenarios(
         global_dict = {}
         episode = 100 * number_scenario
         data = np.load(
-            f"hist/{scenario}/{agent}_{number_scenario}/ep_{episode}.npz",
+            HIST_ROOT / f"{scenario}/{agent}_{number_scenario}/ep_{episode}.npz",
             allow_pickle=True,
         )
         data_metrics = {
@@ -1553,6 +1703,134 @@ def plot_rbs_needed_network_scenarios(
         f"./results/{scenario}/rbs_needed_network_scenarios.csv", index=False
     )
 
+def plot_slice_prbs_stacked(
+    scenario,
+    agents,
+    num_agent_scenarios,
+    name_postfix="",
+):
+    # Cores fixas por slice.
+    slice_colors = [
+        "tab:blue",   # slice 0
+        "tab:orange", # slice 1
+        "tab:green",  # slice 2
+        "tab:red",    # slice 3
+        "tab:purple", # slice 4
+        "tab:brown",  # slice 5
+        "tab:pink",   # slice 6
+        "tab:gray",   # slice 7
+    ]
+
+    agent_names = []
+    agent_slice_means = []
+
+    for agent in agents:
+
+        _, y_values, _ = get_metric_values_scenarios(
+            "slice_prbs",
+            scenario,
+            agent,
+            num_agent_scenarios,
+        )
+
+        # y_values: [episode, slice]
+        if y_values.size == 0:
+            continue
+
+        # Média ao longo dos episódios:
+        # resultado: [slice]
+        mean_prbs_per_slice = np.mean(
+            y_values,
+            axis=0,
+        )
+
+        agent_names.append(agent)
+        agent_slice_means.append(
+            mean_prbs_per_slice
+        )
+
+    if len(agent_slice_means) == 0:
+        print("No data found for metric slice_prbs")
+        return
+
+    agent_slice_means = np.array(agent_slice_means)
+
+    # shape = [agent, slice]
+    num_agents = agent_slice_means.shape[0]
+    num_slices = agent_slice_means.shape[1]
+
+    x = np.arange(num_agents)
+    bottom = np.zeros(num_agents)
+
+    plt.figure(figsize=(12, 6))
+
+    for slice_id in range(num_slices):
+
+        plt.bar(
+            x,
+            agent_slice_means[:, slice_id],
+            bottom=bottom,
+            label=f"Slice {slice_id}",
+            color=slice_colors[
+                slice_id % len(slice_colors)
+            ],
+            edgecolor="black",
+        )
+
+        bottom += agent_slice_means[:, slice_id]
+
+    plt.xticks(
+        x,
+        agent_names,
+        rotation=20,
+        ha="right",
+    )
+
+    plt.xlabel("Agents")
+    plt.ylabel("Average allocated RBs")
+    plt.title("Average RB allocation per slice")
+
+    plt.legend(
+        fontsize=12,
+        bbox_to_anchor=(1.04, 1),
+        loc="upper left",
+    )
+
+    plt.tight_layout()
+
+    # Salva em PDF
+    plt.savefig(
+        f"./results/{scenario}/slice_prbs{name_postfix}.pdf",
+        format="pdf",
+        bbox_inches="tight",
+    )
+
+    plt.close()
+
+    # Salva também um CSV resumido.
+    data_plot = pd.DataFrame(
+        agent_slice_means,
+        columns=[
+            f"slice_{i}"
+            for i in range(num_slices)
+        ],
+    )
+
+    data_plot.insert(
+        0,
+        "agent",
+        agent_names,
+    )
+
+    data_plot["total"] = np.sum(
+        agent_slice_means,
+        axis=1,
+    )
+
+    data_plot.to_csv(
+        f"./results/{scenario}/slice_prbs{name_postfix}.csv",
+        index=False,
+    )
 
 def plot_total_scenarios(
     metric, scenario, agents, num_agent_scenarios, slices, name_postfix=""
@@ -1586,6 +1864,8 @@ def plot_total_scenarios(
     elif metric == "average_latency":
         ylabel = "PRB per Slice"
         xlabel = "Episode number"
+    elif metric == "normalized_violations_per_episode":
+        ylabel = "Normalized # of violations"
     
     else:
         raise Exception("Metric not found")
@@ -1593,7 +1873,15 @@ def plot_total_scenarios(
     w, h = matfig.figaspect(0.6)
     plt.figure(figsize=(w, h))
     if metric == "slice_prbs":
-        pass
+
+        plot_slice_prbs_stacked(
+            scenario,
+            agents,
+            num_agent_scenarios,
+            name_postfix=name_postfix,
+        )
+
+        return
     if metric == "average_latency":
         data_plot = pd.DataFrame()
         for agent in agents:
@@ -1759,7 +2047,7 @@ def fair_comparison_check(
         for agent in agent_names[1:]:
             for episode in episodes:
                 data = np.load(
-                    f"hist/{scenario}/{agent}/ep_{episode}.npz",
+                    HIST_ROOT / f"{scenario}/{agent}/ep_{episode}.npz",
                     allow_pickle=True,
                 )
                 data_metrics = {
@@ -1772,7 +2060,7 @@ def fair_comparison_check(
                     "slice_req": data["slice_req"],
                 }
                 data_base = np.load(
-                    f"hist/{scenario}/{base_agent}/ep_{episode}.npz",
+                    HIST_ROOT / f"{scenario}/{base_agent}/ep_{episode}.npz",
                     allow_pickle=True,
                 )
                 data_metrics_base = {
@@ -2265,12 +2553,14 @@ scenarios = [
 
 for scenario in scenarios:
     if scenario == "mult_slice_seq":
-        scenario_numbers = np.array([1]) # np.arange(2) np.array([2]) #np.arange(3)
+        scenario_numbers = np.arange(10)#np.arange(10) #np.array([0])
         agent_names = [
             "ener_effic_ib_sched",
             "ray_ib_sched_default",
+            #"ener_effic_ib_sched_ppo_lag_rewarde_cost_qos",
+            "ener_effic_ib_sched_ppo_lag_rewarde_cost_qos_lambda_zero",
             "sched_twc",
-            # "sched_coloran",
+            #"sched_coloran",
             "mapf",
             "marr",
         ]
@@ -2298,12 +2588,11 @@ for scenario in scenarios:
         metrics = [
             "average_latency",
             "average_thr",
-            # "slice_prbs"
-            # "normalized_distance_fulfill_cumsum",
-            #"normalized_violations_per_episode_cumsum",
-            #"rbs_needed_network_scenarios",
-            #"sched_decision"
-     
+            "slice_prbs",
+            "normalized_distance_fulfill_cumsum",
+            "normalized_violations_per_episode_cumsum",
+            "rbs_needed_network_scenarios",
+            "sched_decision"
         ]
         slices = np.arange(5)
         for metric in metrics:
@@ -2326,9 +2615,11 @@ for scenario in scenarios:
         agent_names = [
             "ray_ib_sched_default",
             "sched_twc",
-            "sched_coloran",
+            # "sched_coloran",
             "mapf",
             "marr",
+            #"ener_effic_ib_sched",
+            "ener_effic_ib_sched_ppo_lag",
         ]
         episodes = np.arange(10, dtype=int)
         slices = np.arange(5)
