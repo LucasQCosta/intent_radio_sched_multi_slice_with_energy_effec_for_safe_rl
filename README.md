@@ -1,62 +1,116 @@
-# Intent-based Radio resource scheduler using RL for RAN slicing
+# Energy-Efficient Intent-Based Radio Scheduling for RAN Slicing Using Safe Reinforcement Learning
 
-Code implementation from paper "Intent-based Radio Scheduler for RAN Slicing: Learning to deal with different network scenarios" available in [ArXiv](https://arxiv.org/abs/2501.00950). It utilizes a python implementation to the radio resource scheduler simulation based on [sixg_radio_mgmt ](https://github.com/lasseufpa/sixg_radio_mgmt), channel generation using [QuaDRiGa](https://quadriga-channel-model.de/), the proposed RL implementation using [Ray Rllib](https://docs.ray.io/en/latest/rllib/index.html), and [Stable-baselines3](stable-baselines3.readthedocs.io/) to the baseline agents using RL.
+Code implementation for the paper **"Energy-Efficient Intent-Based Radio Scheduling for RAN Slicing Using Safe Reinforcement Learning"** (Costa et al., 2026). This repository extends the intent-based RAN slicing radio resource scheduler with **energy-efficient scheduling** and **Safe Reinforcement Learning (PPO-Lagrangian)** to jointly optimize Resource Block (RB) efficiency while enforcing slice QoS/intent constraints.
+
+It uses a Python-based radio resource scheduler simulation built on [sixg_radio_mgmt](https://github.com/lasseufpa/sixg_radio_mgmt), channel generation via [QuaDRiGa](https://quadriga-channel-model.de/), Safe RL / MARL training via [Ray RLlib](https://docs.ray.io/en/latest/rllib/index.html), and [Stable-Baselines3](https://stable-baselines3.readthedocs.io/) for baseline RL agents.
+
+## Key Features
+
+- **Safe RL with PPO-Lagrangian (`PPO-Lag`)**: Implements a Constrained MDP (CMDP) scheduler via `RayAgentPPOLag` (`agents/ray_agent_ppo_lag.py`) and `energy_efficiency_IBSchedPPOLag` (`agents/energ_effic_ib_sched_ppo_lag.py`), optimizing energy efficiency while constraining QoS/intent violations through a learned Lagrange multiplier.
+- **Energy-Efficient Reward & QoS Cost Formulation**: Incorporates an RB-usage efficiency term in the inter-slice reward (`calculate_reward_no_mask` in `agents/common.py`) alongside a dedicated QoS cost signal (`calculate_cost_no_mask`) excluding the RB efficiency term.
+- **Independent Cost Critic Architecture**: Extends `TorchActionMaskModel` (`agents/action_mask_model.py`) with a dedicated cost value network (`cost_internal_model`) in addition to the policy and reward critic.
+- **Energy-Aware Baseline Agent**: Includes `energy_efficiency_IBSched` (`agents/energ_effic_ib_sched.py`) for energy-efficient intent-based scheduling without Lagrangian constraints, plus fixed intra-slice scheduling options (e.g., Round Robin).
+- **Flexible Simulation & Debugging**: `simu.py` supports configuring PPO-Lag parameters (`cost_limit`, `lambda_lr`, `use_cost_threshold`, `cost_gamma`, `cost_lambda`, `cost_vf_loss_coeff`, `normalize_lagrangian_advantage`), running specific scenario subsets via `scenario_ids`, and enabling local RLlib debugging via `RLLIB_DEBUG_LOCAL=1`.
+- **Extended Evaluation & Visualization**: `results/gen_results.py` adds per-slice PRB allocation analysis (`slice_prbs`, stacked PRB bar charts) and energy-efficiency evaluation plots across scenarios.
 
 ## Requirements
- - python 3.10
- - pipenv
+
+- Python 3.10
+- `pipenv`
 
 ## Cloning
-Remember to clone submodules using `git clone --recursive git@github.com:lasseufpa/intent_radio_sched_multi_slice.git`
 
-## Install the virtual environment
-Use pipenv to generate a virtual environment with all the dependencies needed to execute the project:
-- Install the virtual environment using `pipenv install`.
-- Access the environment using `pipenv shell` in case you want to execute commands using the virtual environment.
+Remember to clone the repository along with its submodules (`sixg_radio_mgmt` and `mult_slice_channel_generation`):
 
-## <a name="generate_data"></a>Generating pre-training data
-
-Before running the RL simulation, we need to generate two datasets for the network scenarios (defining which slices will be active, their slice types, number of UEs and etc.) and the UE channels. In case you want to save time, just download the same network scenarios (also called associations) and channel data files that were used in the paper by skipping this section and going to the [next section](#precomputed).
-
-### Generating network scenarios
-Use the command `pipenv run python gen_assoc_mult_slice.py` to generate the network scenarios (associations) defining the network scenario characteristics for each RL episode. This information will be used in both the radio resource scheduler + RL simulation and also in the channel generation. After the script finishes, the folder `associations/data` should contain the scenario `mult_slice` with network scenario files for each RL episode.
-
-### Generating channel data
-We utilize the [QuaDRiGa](https://quadriga-channel-model.de/) channel simulator to generate the UEs channel data based on the network scenarios generated before. Therefore, you need to have Matlab or Octave installed with the QuaDRiGa module enabled. You can have more information about how to install the QuaDRiGa simulator in their [repo](https://github.com/fraunhoferhhi/QuaDRiGa). In this work, we utilized Matlab and QuaDRiGa (version 2.6.1).
-
-Once Matlab/Octave and QuaDRiGa are installed, you can open the folder `mult_slice_channel_generation` in Matlab/Octave and execute the script `simu.m`. It will take a long time to generate all the channels used in the paper. Once the simulation finishes, a folder `results/` should contain the channel data for each UE in each specific network scenario. At this point all the pre-generated datasets were created, and you can run the simulation.
-
-## <a name="precomputed"></a> Download pre-computed data for network scenarios and channels
-
-Follow this section only if you have skipped the section before on [generate pre-computed data](#generate_data).
-
-Download the channel dataset from this [link](https://nextcloud.lasseufpa.org/s/CXKz5fK8LmyDtR6) into the folder `mult_slice_channel_generation/results`. After extracting the downloaded file, the folder structure should contain the folder `mult_slice_channel_generation/results/mult_slice`.
-
-Download the network scenarios (association) dataset from this [link](https://nextcloud.lasseufpa.org/s/Y9CGsR8GHpHPdbX) into the folder `associations/`. After extracting the compressed file, the folder structure should contain the folder `associations/data/mult_slice`.
-
-## Running the radio resource scheduler + RL simulation
-
-Returning to the root directory of this project (`intent_radio_sched_multi_slice`), the script `simu.py` is the main responsible for running each of the simulation scenarios presented in the paper. The scenario where the RL agent is trained and tested for each specific network scenario is called `mult_slice_seq`, the simulation scenario where the RL agent is trained and tested on different network scenarios is called `mult_slice`, while fine-tune simulation scenario is called `finetune_mult_slice_seq`.
-
-In order to execute these three scenarios, execute the command `pipenv run python simu.py`. It should take a long time to finish training all the simulation scenarios. You can decide the simulation scenarios you want by commenting them in the variable `scenarios` in the beginning of the `simu.py` file.
-
-Once the simulation is finished, the network data generated during the simulation training and testing will be available in the folder `hist`, `ray_results`, and `tensorboard-logs`. The folder `hist` contains the test results obtained after the training process. The folder `ray_results` contains the training and evaluation data obtained during Ray training to the proposed agent (including RL agent models). The folder `tensorboard-logs` contains the training and evaluation data to the baseline agents using RL (Stable-baselines3).
-
-## Generating results
-
-Run the command `pipenv run python results/gen_results.py` will generate the results to the three network scenarios evaluated in the paper. All the results will be available into the folder `results/` with one folder for each simulation scenario. It can take a while to generate all the figures.
-
-## Contributing to this repo
-- Activate pre-commit hooks to use [black formatter](https://github.com/psf/black), [flake8 lint](https://gitlab.com/pycqa/flake8), [Isort references](https://github.com/timothycrosley/isort) and [Pyright type check](https://github.com/microsoft/pyright). Run `pre-commit install` inside the virtual environment. Now every time you make a commit, black formatter, flake8, isort and pyrights will make tests to verify if your code is following the [patterns](https://realpython.com/python-pep8/) (you can adapt your IDE or text editor to follow this patterns, e.g. [vs code](https://code.visualstudio.com/docs/python/python-tutorial#_next-steps)).
-
-## Cite this project
-
+```bash
+git clone --recursive git@github.com:LucasQCosta/intent_radio_sched_multi_slice_with_energy_effec_for_safe_rl.git
 ```
-@misc{nahum2025intentbased,
-    title={Intent-based Radio Scheduler for RAN Slicing: Learning to deal with different network scenarios},
-    author={Cleverson Nahum and Salvatore D'Oro and Pedro Batista and Cristiano Both and Kleber Cardoso and Aldebaro Klautau and Tommaso Melodia},
-    year={2025},
-    eprint={2501.00950},
+
+Or via HTTPS:
+
+```bash
+git clone --recursive https://github.com/LucasQCosta/intent_radio_sched_multi_slice_with_energy_effec_for_safe_rl.git
+```
+
+## Install the Virtual Environment
+
+Use `pipenv` to create a virtual environment with all required dependencies:
+
+- Install dependencies: `pipenv install`
+- Activate the environment: `pipenv shell`
+
+## <a name="generate_data"></a>Generating Pre-training Data
+
+Before running the RL simulation, you need two datasets: the network scenarios (defining active slices, slice types, number of UEs, etc.) and the UE channels. To save time, you can skip this section and download the pre-computed datasets in the [next section](#precomputed).
+
+### Generating Network Scenarios
+
+Run `pipenv run python gen_assoc_mult_slice.py` to generate the network scenarios (associations) for each RL episode. This information is used by both the radio resource scheduler simulation and channel generation. After completion, `associations/data` will contain the `mult_slice` scenario files.
+
+### Generating Channel Data
+
+We use the [QuaDRiGa](https://quadriga-channel-model.de/) channel simulator to generate UE channel data from the network scenarios. You need MATLAB or Octave with the QuaDRiGa module installed (see the [QuaDRiGa repository](https://github.com/fraunhoferhhi/QuaDRiGa) for installation instructions; this work used MATLAB and QuaDRiGa v2.6.1).
+
+Open `mult_slice_channel_generation` in MATLAB/Octave and run `simu.m`. Once finished, `mult_slice_channel_generation/results/` will contain the channel data for each UE and network scenario.
+
+## <a name="precomputed"></a>Download Pre-computed Data for Network Scenarios and Channels
+
+Follow this section only if you skipped [Generating Pre-training Data](#generate_data):
+
+1. Download the channel dataset from [this link](https://nextcloud.lasseufpa.org/s/CXKz5fK8LmyDtR6) and extract it into `mult_slice_channel_generation/results` so that `mult_slice_channel_generation/results/mult_slice` exists.
+2. Download the network scenarios (association) dataset from [this link](https://nextcloud.lasseufpa.org/s/Y9CGsR8GHpHPdbX) and extract it into `associations/` so that `associations/data/mult_slice` exists.
+
+## Running the Radio Resource Scheduler + Safe RL Simulation
+
+From the root directory of the repository, `simu.py` runs training and/or testing for the configured scenarios and agents:
+
+- `mult_slice_seq`: trains and tests the agent per specific network scenario.
+- `mult_slice`: trains and tests the agent across different network scenarios.
+- `finetune_mult_slice_seq`: fine-tuning evaluation across scenarios.
+
+Execute the simulation with:
+
+```bash
+pipenv run python simu.py
+```
+
+For local single-process RLlib debugging, set:
+
+```bash
+RLLIB_DEBUG_LOCAL=1 pipenv run python simu.py
+```
+
+You can customize the active scenarios, agents (`energy_efficiency_IBSchedPPOLag`, `energy_efficiency_IBSched`, `IBSched`, baselines), train/test flags, and PPO-Lagrangian hyperparameters (`cost_limit`, `lambda_lr`, `cost_gamma`, `cost_lambda`, etc.) in `scenarios`, `agents`, and `env_config_scenarios` at the top of `simu.py`.
+
+Simulation outputs are stored in:
+- `hist/`: test episode histories generated after evaluation.
+- `ray_results/`: Ray RLlib training/evaluation logs and checkpoints.
+- `tensorboard-logs/`: training and evaluation logs for Stable-Baselines3 baselines.
+
+## Generating Results
+
+Run:
+
+```bash
+pipenv run python results/gen_results.py
+```
+
+This generates performance, intent-fulfillment, energy-efficiency, and per-slice PRB allocation figures for the evaluated scenarios inside `results/`.
+
+## Contributing to This Repo
+
+- Activate pre-commit hooks for [black](https://github.com/psf/black), [flake8](https://gitlab.com/pycqa/flake8), [isort](https://github.com/timothycrosley/isort), and [Pyright](https://github.com/microsoft/pyright) by running `pre-commit install` inside the virtual environment.
+
+## Cite This Project
+
+If you use this code in your research, please cite:
+
+```bibtex
+@misc{costa2026energyefficient,
+    title={Energy-Efficient Intent-Based Radio Scheduling for RAN Slicing Using Safe Reinforcement Learning},
+    author={Lucas Queiroz Costa and Cleverson Veloso Nahum and Kleber Vieira Cardoso and Cristiano Both and Andrey Silva and Silvia Lins and Salvatore D'Oro and Aldebaro Klautau},
+    year={2026},
+    eprint={XXXX.XXXXX},
     archivePrefix={arXiv},
     primaryClass={cs.NI}
 }
