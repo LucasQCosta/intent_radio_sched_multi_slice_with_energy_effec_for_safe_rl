@@ -1,4 +1,5 @@
 from os import getcwd
+from pathlib import Path
 
 import numpy as np
 import ray
@@ -8,6 +9,7 @@ from agents.ib_sched import IBSched
 from agents.mapf import MAPF
 from agents.marr import MARR
 from agents.ray_agent import RayAgent
+from agents.ray_agent_ppo_lag import RayAgentPPOLag
 from agents.sb3_sched import IBSchedSB3
 from agents.sched_colran import SchedColORAN
 from agents.sched_twc import SchedTWC
@@ -20,6 +22,12 @@ from mobilities.simple import SimpleMobility
 from sixg_radio_mgmt import MARLCommEnv
 from traffics.mult_slice import MultSliceTraffic
 from agents.energ_effic_ib_sched import energy_efficiency_IBSched
+from agents.energ_effic_ib_sched_ppo_lag import (
+    energy_efficiency_IBSchedPPOLag,
+)
+
+import os
+DEBUG_RLLIB_LOCAL = os.environ.get("RLLIB_DEBUG_LOCAL") == "1"
 
 scenarios = {
     # "hyperparam_opt_mult_slice": MultSliceAssociation,
@@ -28,189 +36,39 @@ scenarios = {
     # "mult_slice_overfit": MultSliceAssociation,
     # "finetune_mult_slice_seq": MultSliceAssociationSeq,
 }
+
 agents = {
-    "ener_effic_ib_sched":{ ## ener_effc = energy efficient
-        "class": energy_efficiency_IBSched,
+    "ener_effic_ib_sched_ppo_lag_rewarde_cost_qos_lambda_zero": {
+        "class": energy_efficiency_IBSchedPPOLag,
         "rl": True,
-        "train": True,
+        "train": False,
+        "test": True,
+        "restore": False,
         "load_method": "best",
+        
         "enable_masks": False,
-        "debug_mode": True,
+        "debug_mode": False,
         "stochastic_policy": False,
         "param_config_mode": "default",
         "ray": True,
-    },
+        "ray_algo": "ppo_lag",
+        "shared_policies": False,
 
-    "ray_ib_sched": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-        "stochastic_policy": False,
-        "hyper_opt_algo": "asha",
-        "param_config_mode": "pre_computed",
-        "param_config_scenario": "hyperparam_opt_mult_slice",
-        "param_config_agent": "ray_ib_sched_hyper_asha_0",
-    },
-    "ray_ib_sched_default": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-        "stochastic_policy": False,
-        "hyper_opt_algo": "asha",
-        "param_config_mode": "default",
-        "param_config_scenario": "hyperparam_opt_mult_slice",
-        "param_config_agent": "ray_ib_sched_hyper_asha_0",
-    },
-    "hyper_opt_ray_ib_sched": {
-        "class": IBSched,
-        "rl": True,
-        "train": False,
-        "load_method": "trial_291_check_250",
-        "enable_masks": True,
-        "debug_mode": True,
-        "enable_base_agent": True,
-        "base_agent": "ray_ib_sched_hyper_asha_0",
-        "base_scenario": "hyperparam_opt_mult_slice",
-    },
-    "sched_twc": {
-        "class": SchedTWC,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-    },
-    "sched_coloran": {
-        "class": SchedColORAN,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-    },
-    "mapf": {"class": MAPF, "rl": False, "train": False},
-    "marr": {"class": MARR, "rl": False, "train": False},
-    "ray_ib_sched_hyper_asha": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "hyper_opt_enable": True,
-        "hyper_opt_algo": "asha",
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-        "test": False,
-        "restore": True,
-    },
-    "finetune_sb3_sched": {
-        "class": IBSchedSB3,
-        "rl": True,
-        "train": True,
-        "enable_finetune": True,
-        "base_agent": "sb3_sched",
-        "base_scenario": "mult_slice",
-        "load_method": "best",
-    },
-    "finetune_sched_twc": {
-        "class": SchedTWC,
-        "rl": True,
-        "train": True,
-        "enable_finetune": True,
-        "base_agent": "sched_twc",
-        "base_scenario": "mult_slice",
-        "load_method": "best",
-    },
-    "scratch_sb3_sched": {
-        "class": IBSchedSB3,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-    },
-    "finetune_sched_colran": {
-        "class": SchedColORAN,
-        "rl": True,
-        "train": True,
-        "enable_finetune": True,
-        "base_agent": "sched_coloran",
-        "base_scenario": "mult_slice",
-        "load_method": "best",
-    },
-    "finetune_ray_ib_sched": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "enable_finetune": True,
-        "base_agent": "ray_ib_sched_default",
-        "base_scenario": "mult_slice",
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-    },
-    "finetune_ray_ib_sched_overfit": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "enable_finetune": True,
-        "base_agent": "ray_ib_sched_default",
-        "base_scenario": "mult_slice_overfit",
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-    },
-    "scratch_ray_ib_sched": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-    },
-    "base_ray_ib_sched": {
-        "class": IBSched,
-        "rl": True,
-        "train": False,
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-        "enable_base_agent": True,
-        "base_agent": "ray_ib_sched",
-        "base_scenario": "mult_slice",
-    },
-    "base_ray_ib_sched_non_shared": {
-        "class": IBSched,
-        "rl": True,
-        "train": False,
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-        "enable_base_agent": True,
-        "base_agent": "ray_ib_sched_non_shared",
-        "base_scenario": "mult_slice",
-        "shared_policies": False,
-    },
-    "scratch_ray_ib_sched_non_shared": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "load_method": "best",
-        "enable_masks": True,
-        "debug_mode": False,
-        "shared_policies": False,
-    },
-    "finetune_ray_ib_sched_non_shared": {
-        "class": IBSched,
-        "rl": True,
-        "train": True,
-        "enable_finetune": True,
-        "base_agent": "ray_ib_sched_non_shared",
-        "base_scenario": "mult_slice",
-        "load_method": "best",  # Could be "best", "last" or a int number
-        "enable_masks": True,
-        "debug_mode": False,
-    },
+        # PPO-Lag
+        "cost_limit": 1.0,
+        "lambda_lr": 0.01,
+        "use_cost_threshold": True,
+        "cost_gamma": 0.99,
+        "cost_lambda": 0.95,
+        "cost_vf_loss_coeff": 1.0,
+        "normalize_lagrangian_advantage": True,
+        "require_cost_in_info": True,
+        "require_cost_critic": True,
+    }
 }
+
+# Reward= [-2,1]
+# Cost = - Reward + 1 = (0,3) 
 env_config_scenarios = {
     "mult_slice_seq": {
         "seed": 10,
@@ -218,8 +76,8 @@ env_config_scenarios = {
         "channel_class": QuadrigaChannelSeq,
         "traffic_class": MultSliceTraffic,
         "mobility_class": SimpleMobility,
-        "root_path": str(getcwd()),
-        "training_epochs": 10,
+        "root_path": str(Path(__file__).resolve().parent),
+        "training_epochs": 20,
         "enable_evaluation": True,
         "initial_training_episode": 20,
         "max_training_episodes": 80,
@@ -231,121 +89,17 @@ env_config_scenarios = {
         "eval_initial_env_episode": 80,
         "save_hist": False,
         "enable_random_episodes": True,
+        "generator_mode": False,
         "number_rollout_workers": 10,
         "agents": [
-            "ener_effic_ib_sched"
-        ],
-        "number_scenarios": 3,
-        "scenarios_skip_episodes": 100,
-    },
-    "mult_slice": {
-        "seed": 10,
-        "seed_test": 15,
-        "channel_class": QuadrigaChannel,
-        "traffic_class": MultSliceTraffic,
-        "mobility_class": SimpleMobility,
-        "root_path": str(getcwd()),
-        "training_epochs": 5,
-        "enable_evaluation": True,
-        "initial_training_episode": 10,
-        "max_training_episodes": 190,
-        "initial_testing_episode": 0,
-        "test_episodes": 10,
-        "episode_evaluation_freq": 10,
-        "number_evaluation_episodes": 10,
-        "checkpoint_episode_freq": 10,
-        "eval_initial_env_episode": 190,
-        "save_hist": False,
-        "enable_random_episodes": True,
-        "number_rollout_workers": 10,
-        "agents": [
-            "ray_ib_sched_default",
-            "sched_twc",
-            "sched_coloran",
-            "mapf",
-            "marr",
-        ],
-    },
-    "mult_slice_overfit": {
-        "seed": 10,
-        "seed_test": 15,
-        "channel_class": QuadrigaChannel,
-        "traffic_class": MultSliceTraffic,
-        "mobility_class": SimpleMobility,
-        "root_path": str(getcwd()),
-        "training_epochs": 100,
-        "enable_evaluation": True,
-        "initial_training_episode": 0,
-        "max_training_episodes": 10,
-        "initial_testing_episode": 0,
-        "test_episodes": 10,
-        "episode_evaluation_freq": 10,
-        "number_evaluation_episodes": 10,
-        "checkpoint_episode_freq": 10,
-        "eval_initial_env_episode": 0,
-        "save_hist": False,
-        "enable_random_episodes": True,
-        "number_rollout_workers": 10,
-        "agents": [
-            "ray_ib_sched_default",
-            "mapf",
-            "marr",
-            "sched_twc",
-            "sched_coloran",
-        ],
-    },
-    "hyperparam_opt_mult_slice": {
-        "seed": 10,
-        "seed_test": 15,
-        "channel_class": QuadrigaChannel,
-        "traffic_class": MultSliceTraffic,
-        "mobility_class": SimpleMobility,
-        "root_path": str(getcwd()),
-        "training_epochs": 10,
-        "enable_evaluation": True,
-        "initial_training_episode": 0,
-        "max_training_episodes": 160,
-        "initial_testing_episode": 180,
-        "test_episodes": 20,
-        "episode_evaluation_freq": 10,
-        "number_evaluation_episodes": 20,
-        "checkpoint_episode_freq": 10,
-        "eval_initial_env_episode": 160,
-        "save_hist": False,
-        "enable_random_episodes": True,
-        "number_rollout_workers": 0,
-        "agents": ["ray_ib_sched_hyper_asha"],
-    },
-    "finetune_mult_slice_seq": {
-        "seed": 10,
-        "seed_test": 15,
-        "channel_class": QuadrigaChannelSeq,
-        "traffic_class": MultSliceTraffic,
-        "mobility_class": SimpleMobility,
-        "root_path": str(getcwd()),
-        "training_epochs": 10,
-        "enable_evaluation": True,
-        "initial_training_episode": 20,
-        "max_training_episodes": 100,
-        "initial_testing_episode": 0,
-        "test_episodes": 20,
-        "episode_evaluation_freq": 10,
-        "number_evaluation_episodes": 20,
-        "checkpoint_episode_freq": 10,
-        "eval_initial_env_episode": 0,
-        "save_hist": False,
-        "enable_random_episodes": True,
-        "number_rollout_workers": 10,
-        "agents": [
-            "finetune_ray_ib_sched",
-            "ray_ib_sched_default",
-            "finetune_ray_ib_sched_overfit",
+            "ener_effic_ib_sched_ppo_lag_rewarde_cost_qos_lambda_zero",
         ],
         "number_scenarios": 10,
+        # Remova esta chave para executar todos: 0, 1, ..., number_scenarios - 1.
+        #"scenario_ids": [2],
         "scenarios_skip_episodes": 100,
-    },
+    }
 }
-
 
 def env_creator(env_config, only_env=True):
     initial_episode_number = env_config.get(
@@ -368,6 +122,7 @@ def env_creator(env_config, only_env=True):
         save_hist=env_config["save_hist"],
         max_episode_number=max_episode_number,
         enable_random_episodes=env_config["enable_random_episodes"],
+        generator_mode=env_config.get("generator_mode", False),
     )
     eval_env = MARLCommEnv(
         env_config["channel_class"],
@@ -384,6 +139,7 @@ def env_creator(env_config, only_env=True):
         max_episode_number=env_config["eval_initial_env_episode"]
         + env_config["number_evaluation_episodes"],
         enable_random_episodes=False,
+        generator_mode=env_config.get("generator_mode", False),
     )
     if env_config["rl"]:
         agent = env_config["agent_class"](
@@ -415,6 +171,7 @@ def env_creator(env_config, only_env=True):
         agent.obs_space_format,
         agent.action_format,
         agent.calculate_reward,
+        getattr(agent, "calculate_cost", None),
         agent.get_obs_space(),
         agent.get_action_space(),
     )
@@ -422,6 +179,7 @@ def env_creator(env_config, only_env=True):
         agent.obs_space_format,
         agent.action_format,
         agent.calculate_reward,
+        getattr(agent, "calculate_cost", None),
         agent.get_obs_space(),
         agent.get_action_space(),
     )
@@ -440,7 +198,31 @@ for scenario in scenarios.keys():
         env_config["agent_class"] = agents[agent_name]["class"]
         env_config["association_class"] = scenarios[scenario]
         env_config["rl"] = agents[agent_name]["rl"]
+        if "cost_limit" in agents[agent_name]:
+            env_config["cost_limit"] = agents[agent_name]["cost_limit"]
+        if "lambda_lr" in agents[agent_name]:
+            env_config["lambda_lr"] = agents[agent_name]["lambda_lr"]
+        if "use_cost_threshold" in agents[agent_name]:
+            env_config["use_cost_threshold"] = agents[agent_name]["use_cost_threshold"]
         enable_finetune = agents[agent_name].get("enable_finetune", False)
+        
+        # --------------------------------------------------
+        # Modo debug para RLlib/Ray
+        # --------------------------------------------------
+        if DEBUG_RLLIB_LOCAL:
+            print("[DEBUG_RLLIB_LOCAL] Rodando RLlib com configuração reduzida.")
+
+            # O mais importante: evita rollout workers remotos.
+            env_config["number_rollout_workers"] = 0
+
+            # Facilita debug evitando avaliação remota/extra.
+            env_config["enable_evaluation"] = False
+
+            # Reduz o tempo de execução durante debug.
+            env_config["scenario_ids"] = env_config.get("scenario_ids", [0])[:1]
+            env_config["training_epochs"] = 1
+            env_config["max_training_episodes"] = env_config["initial_training_episode"] + 1
+        
         env_config["enable_finetune"] = enable_finetune
         if enable_finetune:
             env_config["base_agent"] = agents[agent_name]["base_agent"]
@@ -448,7 +230,38 @@ for scenario in scenarios.keys():
             env_config["load_method"] = agents[agent_name]["load_method"]
 
         number_scenarios = env_config.get("number_scenarios", 1)
-        for scenario_number in range(number_scenarios):
+        scenario_ids = env_config.get(
+            "scenario_ids",
+            list(range(number_scenarios)),
+        )
+
+        # Valores-base do cenário 0. Para acessar qualquer cenário diretamente,
+        # o intervalo correspondente é obtido pelo seu ID.
+        base_initial_training_episode = env_config["initial_training_episode"]
+        base_max_training_episodes = env_config["max_training_episodes"]
+        base_initial_testing_episode = env_config["initial_testing_episode"]
+        base_eval_initial_env_episode = env_config["eval_initial_env_episode"]
+        scenarios_skip_episodes = env_config.get("scenarios_skip_episodes", 0)
+
+        for scenario_number in scenario_ids:
+            print(f"\n{'=' * 60}")
+            print(f"Executando cenário número: {scenario_number}")
+            print(f"{'=' * 60}\n")
+            scenario_offset = scenario_number * scenarios_skip_episodes
+
+            env_config["initial_training_episode"] = (
+                base_initial_training_episode + scenario_offset
+            )
+            env_config["max_training_episodes"] = (
+                base_max_training_episodes + scenario_offset
+            )
+            env_config["initial_testing_episode"] = (
+                base_initial_testing_episode + scenario_offset
+            )
+            env_config["eval_initial_env_episode"] = (
+                base_eval_initial_env_episode + scenario_offset
+            )
+
             env_config["agent"] = agent_name + f"_{str(scenario_number)}"
             marl_comm_env, agent = env_creator(env_config, False)  # type: ignore
             enable_ray = agents[agent_name].get("ray", False)
@@ -473,10 +286,14 @@ for scenario in scenarios.keys():
                 shared_policies = agents[agent_name].get(
                     "shared_policies", True
                 )
-                agent = RayAgent(
+                ray_algo = agents[agent_name].get("ray_algo", "ppo")
+                ray_agent_class = (
+                    RayAgentPPOLag if ray_algo == "ppo_lag" else RayAgent
+                )
+                agent = ray_agent_class(
                     env_creator=env_creator,
                     env_config=env_config,
-                    debug_mode=agents[agent_name]["debug_mode"],
+                    debug_mode=DEBUG_RLLIB_LOCAL or agents[agent_name]["debug_mode"],
                     enable_masks=agents[agent_name]["enable_masks"],
                     param_config_mode=param_config_mode,
                     param_config_scenario=param_config_scenario,
@@ -518,13 +335,18 @@ for scenario in scenarios.keys():
                     print(
                         f"Training {agent_name} on {scenario} scenario, number {scenario_number}"
                     )
-                    agent.train(total_time_steps)
+                    train_ok = True
+                    try:
+                        agent.train(total_time_steps)
+                    except Exception as exc:
+                        train_ok = False
+                        print(f"Training failed: {exc}")
 
             enable_test = agents[agent_name].get("test", True)
             enable_base_agent = agents[agent_name].get(
                 "enable_base_agent", False
             )
-            if enable_test:
+            if enable_test and (not agents[agent_name]["train"] or train_ok):
                 # Testing
                 agent_load = (
                     agents[agent_name]["base_agent"]
@@ -575,18 +397,3 @@ for scenario in scenarios.keys():
                     if terminated:
                         obs, _ = marl_comm_env.reset()
             ray.shutdown()
-
-            # Updating values for next scenario
-            if "number_scenarios" in env_config.keys():
-                env_config["initial_training_episode"] += env_config[
-                    "scenarios_skip_episodes"
-                ]
-                env_config["max_training_episodes"] += env_config[
-                    "scenarios_skip_episodes"
-                ]
-                env_config["initial_testing_episode"] += env_config[
-                    "scenarios_skip_episodes"
-                ]
-                env_config["eval_initial_env_episode"] += env_config[
-                    "scenarios_skip_episodes"
-                ]
