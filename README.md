@@ -20,7 +20,7 @@ It uses a Python-based radio resource scheduler simulation built on [sixg_radio_
 
 ## Cloning
 
-Remember to clone the repository along with its submodules (`sixg_radio_mgmt` and `mult_slice_channel_generation`):
+Remember to clone the repository along with its submodule (`mult_slice_channel_generation`; `sixg_radio_mgmt` is included directly in this repository with Safe RL cost support):
 
 ```bash
 git clone --recursive git@github.com:LucasQCosta/intent_radio_sched_multi_slice_with_energy_effec_for_safe_rl.git
